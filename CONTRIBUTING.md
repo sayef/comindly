@@ -7,7 +7,9 @@ code are all welcome.
 
 - For anything beyond a small fix, open an issue first so we can agree on the approach.
 - Security issues go through [SECURITY.md](SECURITY.md), not public issues.
-- By contributing, you agree that your contributions are licensed under the [MIT License](LICENSE).
+- By contributing, you agree that your contributions are licensed under the [Apache License 2.0](LICENSE).
+- Sign off each commit (`git commit -s`) to certify the [Developer Certificate of Origin](https://developercertificate.org):
+  that you wrote the change or have the right to submit it under the project's license.
 
 ## Development setup
 

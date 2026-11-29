@@ -6,7 +6,7 @@ resolver = "2"
 version = "0.5.2"
 edition = "2021"
 rust-version = "1.95"
-license = "MIT"
+license = "Apache-2.0"
 repository = "https://github.com/sayef/comindly"
 homepage = "https://github.com/sayef/comindly"
 authors = ["Saiful Islam"]
@@ -95,7 +95,7 @@ readme = "README.md"
 documentation = "https://docs.rs/comindly"
 keywords = ["code-intelligence", "mcp", "agents", "cli", "code-search"]
 categories = ["development-tools", "command-line-utilities"]
-include = ["/src/**", "/Cargo.toml", "/Cargo.lock", "/README.md", "/LICENSE", "/CHANGELOG.md"]
+include = ["/src/**", "/Cargo.toml", "/Cargo.lock", "/README.md", "/LICENSE", "/NOTICE", "/CHANGELOG.md"]
 
 [[bin]]
 name = "comindly"
