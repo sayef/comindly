@@ -4,7 +4,7 @@ site_url: https://comindly.pages.dev/
 repo_url: https://github.com/sayef/comindly
 repo_name: sayef/comindly
 edit_uri: edit/main/docs/
-copyright: Copyright &copy; Saiful Islam. Released under the MIT License.
+copyright: Copyright &copy; Saiful Islam. Released under the Apache License 2.0.
 
 theme:
   name: material

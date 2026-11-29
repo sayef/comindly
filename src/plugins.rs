@@ -39,7 +39,7 @@ pub fn files(agent: &str, exe: &str, gateway: Option<&str>) -> Result<Vec<(PathB
                 ".claude-plugin/plugin.json".into(),
                 pretty(
                     json!({ "name": "comindly", "version": version, "description": DESCRIPTION,
-                    "author": { "name": "comindly" }, "license": "MIT" }),
+                    "author": { "name": "comindly" }, "license": "Apache-2.0" }),
                 ),
             ));
             out.push((

@@ -21,7 +21,7 @@
 <p align="center">
   <a href="https://github.com/sayef/comindly/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/sayef/comindly/actions/workflows/ci.yml/badge.svg"></a>
   <a href="https://crates.io/crates/comindly"><img alt="crates.io" src="https://img.shields.io/crates/v/comindly.svg"></a>
-  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-16A34A"></a>
+  <a href="LICENSE"><img alt="License: Apache 2.0" src="https://img.shields.io/badge/license-Apache%202.0-16A34A"></a>
 </p>
 
 <p align="center">
@@ -85,4 +85,4 @@ with a code they approve in the browser, also from a machine without one. See
 
 ## License
 
-MIT
+[Apache License 2.0](LICENSE). "comindly" is a trademark of Saiful Islam; see [TRADEMARKS.md](TRADEMARKS.md).
