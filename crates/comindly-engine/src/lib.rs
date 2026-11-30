@@ -17,6 +17,7 @@ pub mod doctor;
 pub mod indexer;
 pub mod jobs;
 pub mod mcp;
+pub mod memory;
 pub mod oidc;
 pub mod run;
 pub mod server;
