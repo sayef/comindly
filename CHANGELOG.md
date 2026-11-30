@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.3](https://github.com/sayef/comindly/compare/v0.5.2...v0.5.3) - 2026-11-30
+
 ## [0.5.2](https://github.com/sayef/comindly/compare/v0.5.1...v0.5.2) - 2026-11-26
 
 Dependency updates.
