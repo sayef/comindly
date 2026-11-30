@@ -133,16 +133,56 @@ fn signal(pid: Option<u32>, sig: Signal) {
 }
 
 /// Events as JSON lines on stdout, for the server that started this process.
-struct Stdout;
+/// Events as JSON lines on stdout, with each step's peak memory noted when the step ends.
+struct Stdout {
+    peak: Option<crate::memory::Peak>,
+    step: std::sync::Mutex<Option<String>>,
+}
 
-impl EventSink for Stdout {
-    fn emit(&self, e: Event) {
+impl Stdout {
+    fn new() -> Self {
+        Stdout {
+            peak: crate::memory::Peak::sample(std::time::Duration::from_millis(250)),
+            step: Default::default(),
+        }
+    }
+
+    fn write(e: &Event) {
         use std::io::Write;
-        if let Ok(line) = serde_json::to_string(&e) {
+        if let Ok(line) = serde_json::to_string(e) {
             let mut out = std::io::stdout().lock();
             let _ = writeln!(out, "{line}");
             let _ = out.flush();
         }
+    }
+
+    /// Note the peak memory of the step in progress, and make `next` the one in progress.
+    fn end_step(&self, next: Option<String>) {
+        let Ok(mut step) = self.step.lock() else {
+            return;
+        };
+        let ended = std::mem::replace(&mut *step, next);
+        if let (Some(name), Some(peak)) = (ended, &self.peak) {
+            let mut e = Event::new(
+                Level::Info,
+                Kind::Note,
+                format!(
+                    "memory: {name} peaked at {}",
+                    crate::memory::human(peak.take())
+                ),
+            );
+            e.step = Some(name);
+            Stdout::write(&e);
+        }
+    }
+}
+
+impl EventSink for Stdout {
+    fn emit(&self, e: Event) {
+        if e.kind == Kind::Step {
+            self.end_step(Some(e.message.clone()));
+        }
+        Stdout::write(&e);
     }
 }
 
@@ -187,10 +227,11 @@ pub fn child() -> Result<()> {
                 .cloned()
                 .or_else(|| crate::config::env_token(host))
         };
+        let out = Arc::new(Stdout::new());
         let ctx = IndexContext::new(
             spec.root,
             settings,
-            Arc::new(Stdout),
+            out.clone(),
             crate::config::cache_dir(),
         )
         .with_llm(client)
@@ -219,7 +260,9 @@ pub fn child() -> Result<()> {
             };
             crate::pipeline::link(&ctx, sources, true, scip).await
         };
-        match run.await {
+        let result = run.await;
+        out.end_step(None);
+        match result {
             Ok(_) => Ok(()),
             Err(e) if e.is::<Cancelled>() => {
                 ctx.report.warn("Cancelled; what was already saved stays.");
