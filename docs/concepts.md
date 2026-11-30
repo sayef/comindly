@@ -17,8 +17,8 @@ constants, settings defaults, environment variables, YAML config and Terraform; 
 **Blast radius.** `ripple` walks reverse dependencies, through contracts, across repositories: changing a
 route reaches every client of it.
 
-**Versions.** Each build writes a new version of the index; readers always see a complete one. The web UI
-can show the org map at any earlier version.
+**Versions.** Each build writes a new version of the index; readers always see a complete one. The org map
+can be shown at any version from the last 30 days; older versions are removed after each build.
 
 **The ledger.** Typed records (`attempt`, `decision`, `constraint`, `gotcha`, `intent`, `question`)
 anchored to symbols with a fingerprint of the code they describe:

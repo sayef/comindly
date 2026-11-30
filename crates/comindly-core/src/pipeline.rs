@@ -273,13 +273,16 @@ pub fn link<'a>(
         crate::index::write_repo_commits(&dst, &heads).await?;
         crate::landed::resolve(ctx, &heads, &mut logs).await;
         crate::index::write_repo_logs(&dst, &logs).await?;
-
-        Ok(LinkReport {
+        let report = LinkReport {
             symbols: symbols.len(),
             edges: edges.len(),
             cross_repo_edges: edges.iter().filter(|e| e.cross_repo).count(),
             dependencies,
-        })
+        };
+        // The graph is written; let its memory go before the cleanup, which can take a while.
+        drop((symbols, edges));
+        tidy(ctx, &dst).await;
+        Ok(report)
     })
 }
 
@@ -397,8 +400,29 @@ pub fn index_repo<'a>(
             false,
             &roots,
         )
-        .await
+        .await?;
+        tidy(ctx, &dst).await;
+        Ok(())
     })
+}
+
+/// How long the org map's earlier versions stay, and other tables' old versions for readers still on them.
+const KEEP_HISTORY: chrono::TimeDelta = chrono::TimeDelta::days(30);
+const KEEP_VERSIONS: chrono::TimeDelta = chrono::TimeDelta::days(1);
+
+/// Drop old index versions; a failure is only a warning, since the new index is already written.
+async fn tidy(ctx: &IndexContext, dst: &str) {
+    match crate::index::tidy(dst, KEEP_HISTORY, KEEP_VERSIONS).await {
+        Ok(t) if t.versions > 0 => ctx.report.note(format!(
+            "removed {} old index versions ({} MB)",
+            t.versions,
+            t.bytes / (1024 * 1024)
+        )),
+        Ok(_) => {}
+        Err(e) => ctx
+            .report
+            .warn(format!("old index versions not removed: {e:#}")),
+    }
 }
 
 /// Reparse only the files changed since `base`, drop what they owned, re-bind, and rewrite.
@@ -505,6 +529,8 @@ async fn index_changes(ctx: &IndexContext, source: &Source, base: &str) -> Resul
         symbols.len(),
         edges.len()
     ));
+    drop((symbols, edges, facts));
+    tidy(ctx, &dst).await;
     Ok(())
 }
 
