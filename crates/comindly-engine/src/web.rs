@@ -277,6 +277,7 @@ impl AppState {
 
     /// Load the index at `root` and make it the one every request sees.
     async fn reload(&self, root: &str) -> Result<()> {
+        let before = crate::memory::resident();
         let owned = root.to_string();
         let data = tokio::task::spawn_blocking(move || {
             Data::load_or_empty(&owned, &crate::config::local_verifier())
@@ -288,6 +289,10 @@ impl AppState {
         let team = self.backfill_teams(root, team, &repos).await;
         self.set_team(team);
         *self.current.write().await = Arc::new(Session::open(data, fresh, self.team.clone()).await);
+        if let (Some(b), Some(a)) = (before, crate::memory::resident()) {
+            let (b, a) = (crate::memory::human(b), crate::memory::human(a));
+            tracing::info!("index loaded for the app; memory {b} before, {a} after");
+        }
         self.reload_mcp(root);
         Ok(())
     }
@@ -356,6 +361,7 @@ impl AppState {
         let (fresh, markdown) = (self.config().fresh(), self.settings().format != "json");
         let teams = self.team.clone();
         tokio::spawn(async move {
+            let before = crate::memory::resident();
             match crate::mcp::load(&uri, markdown, fresh).await {
                 // A slower, older load never replaces a newer one.
                 Ok(mut server)
@@ -364,6 +370,10 @@ impl AppState {
                     server.teams = teams;
                     if let Ok(mut m) = mcp.write() {
                         *m = Some(server);
+                    }
+                    if let (Some(b), Some(a)) = (before, crate::memory::resident()) {
+                        let (b, a) = (crate::memory::human(b), crate::memory::human(a));
+                        tracing::info!("index loaded for agents; memory {b} before, {a} after");
                     }
                 }
                 Ok(_) => {}
