@@ -53,6 +53,9 @@ pub fn serve(from: Option<&str>, host: &str, port: u16) -> Result<()> {
     if let Some(cfg) = crate::server::ServerConfig::from_env()? {
         let (url, sign_in) = (cfg.public_url.clone(), cfg.sign_in.clone());
         let server = crate::server::Server::open(&root, cfg).context("open the server table")?;
+        if let Err(e) = crate::rt::block_on(crate::storage::claim(&root, &url)) {
+            crate::ui::warn(&format!("{e:#}"));
+        }
         migrate(&server, &root)?;
         // What an admin switched in the app outlasts the deployment's `COMINDLY_LOG_SKIP`.
         if let Some(skip) = server.settings.log_skip() {

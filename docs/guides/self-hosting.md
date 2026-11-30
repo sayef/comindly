@@ -244,8 +244,11 @@ Give it its settings and secrets, access to the index location, and HTTPS in fro
 and `GET /ready` answers `200` once an index is loaded and the accounts can be read (`503` with the
 reason until then).
 
-Indexing runs inside the server as a job, one at a time; starting one while another runs queues it
-(up to 5, and asking again for the same thing returns the job already waiting). On SIGTERM the server
+Indexing runs inside the server as a job, one at a time, and so does the cleanup of old index versions
+after it; starting one while another runs queues it (up to 5, and asking again for the same thing
+returns the job already waiting). The server records its address in the index (`_server/owner.json`),
+and a local engine opened on that index location reads it but leaves indexing and cleanup to the
+server: run them there (`comindly use <server>`), so they join its queue. On SIGTERM the server
 stops taking requests, lets a running job stop at its next checkpoint and marks it and the queued
 jobs paused; once a server is back (the new one, in a rolling or blue/green deploy), it continues them
 in their order under the same job, within about a minute. A server that starts while another still

@@ -33,6 +33,40 @@ pub fn open(uri: &str) -> Result<(Arc<dyn ObjectStore>, ObjPath)> {
     Ok((store.inner.clone(), path))
 }
 
+/// What a team server leaves in its index: its address, so other engines send writes there.
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+struct Owner {
+    url: String,
+}
+
+/// Record that the team server at `url` runs the index at `index_root`.
+pub async fn claim(index_root: &str, url: &str) -> Result<()> {
+    use object_store::ObjectStoreExt;
+    let (store, dir) = crate::ledger::sub_store(index_root, "_server")?;
+    let body = serde_json::to_vec(&Owner {
+        url: url.to_string(),
+    })?;
+    store
+        .put(&dir.join("owner.json"), body.into())
+        .await
+        .context("record the server's address in the index")?;
+    Ok(())
+}
+
+/// The address of the team server that runs the index at `index_root`, if one does.
+pub async fn owner(index_root: &str) -> Option<String> {
+    use object_store::ObjectStoreExt;
+    let (store, dir) = crate::ledger::sub_store(index_root, "_server").ok()?;
+    let bytes = store
+        .get(&dir.join("owner.json"))
+        .await
+        .ok()?
+        .bytes()
+        .await
+        .ok()?;
+    serde_json::from_slice::<Owner>(&bytes).ok().map(|o| o.url)
+}
+
 /// `text` with any `user:password@` removed from URLs in it.
 pub fn without_userinfo(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
@@ -131,6 +165,19 @@ pub fn is_remote(index_root: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[tokio::test]
+    async fn a_server_records_itself_in_its_index() {
+        let dir = std::env::temp_dir().join(format!("comindly-owner-{}", std::process::id()));
+        let root = dir.to_str().unwrap();
+        assert_eq!(owner(root).await, None);
+        claim(root, "https://comindly.example.com").await.unwrap();
+        assert_eq!(
+            owner(root).await.as_deref(),
+            Some("https://comindly.example.com")
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
     use super::*;
 
     #[test]
