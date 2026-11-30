@@ -71,7 +71,6 @@ pub(super) async fn search(Cur(s): Cur, Query(q): Query<api::AnswerQuery>) -> Re
         };
         let hits = crate::search::hybrid(
             tables,
-            &engine.by_id,
             &s.data.graph,
             &extras.enrichment,
             &engine.embedder,
