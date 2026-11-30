@@ -171,7 +171,10 @@ mod tests {
         let root = dir.to_str().unwrap();
         assert_eq!(owner(root).await, None);
         claim(root, "https://comindly.example.com").await.unwrap();
-        assert_eq!(owner(root).await.as_deref(), Some("https://comindly.example.com"));
+        assert_eq!(
+            owner(root).await.as_deref(),
+            Some("https://comindly.example.com")
+        );
         std::fs::remove_dir_all(&dir).ok();
     }
 
