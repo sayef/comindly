@@ -26,7 +26,7 @@ you. A sign-in from an earlier version becomes a profile called `default`.
 |---|---|
 | `comindly index <folder> [--no-llm]` | Index one folder as it is (local engine only) |
 | `comindly link [folders…] [--no-llm] [--rewrite summary,guide,flow]` | Index into one cross-repo index (cross-repo edges and blast radius). With folders (local engine only), those folders as they are; without, the engine's repository list. `--no-llm` skips the LLM steps; `--rewrite` writes those LLM results again for all code instead of reusing them |
-| `comindly tidy` | Remove the index's old versions now; index runs also do this when they end ([`index_history_days`](../guides/team-setup.md#team-settings)) |
+| `comindly tidy` | Remove the index's old versions now; a cleanup job also runs after each index run ([`index_history_days`](../guides/team-setup.md#team-settings)) |
 | `comindly explore <focus>` | Zoom, blast radius, and context pack for a symbol |
 | `comindly search <query…> [--repo <name>] [--team <name>] [--format table]` | Graph-aware hybrid code search |
 | `comindly find <query> [--repo <name>…] [--team <name>…]` | Locate symbols by name/path substring |

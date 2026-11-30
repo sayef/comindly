@@ -227,6 +227,41 @@ pub(super) async fn storage(State(app): State<Shared>) -> Reply<api::IndexStorag
     run.await.map(Json).map_err(fail)
 }
 
+/// Queue a cleanup of old index versions, a job of its own that waits its turn like indexing;
+/// `why` opens its log.
+fn cleanup(
+    app: &Shared,
+    root: String,
+    by: Option<String>,
+    request_id: Option<String>,
+    why: Option<&'static str>,
+) -> anyhow::Result<crate::jobs::Submitted> {
+    let app2 = app.clone();
+    let work = move |job: Arc<crate::jobs::Running>| -> futures::future::BoxFuture<'static, anyhow::Result<()>> {
+        Box::pin(async move {
+            if let Some(w) = why {
+                job.emit(Event::new(Level::Info, Kind::Note, w));
+            }
+            let spec = crate::indexer::Spec {
+                root,
+                repos: Vec::new(),
+                llm: false,
+                llm_key: None,
+                git: Default::default(),
+                rewrite: Vec::new(),
+                paths: Vec::new(),
+                steps: Vec::new(),
+                tidy: true,
+            };
+            crate::indexer::run(&spec, job).await?;
+            // Earlier versions the org map remembered may be gone now.
+            app2.current.read().await.past.lock().await.clear();
+            Ok(())
+        })
+    };
+    app.jobs.submit("tidy", "tidy", by, request_id, work)
+}
+
 /// Queue the removal of old index versions; it waits for indexing before it, like any job.
 pub(super) async fn tidy(
     who: super::Member,
@@ -243,30 +278,7 @@ pub(super) async fn tidy(
             .root
             .clone()
             .context("read-only UI")?;
-        let work = {
-            let app = app.clone();
-            move |job: Arc<crate::jobs::Running>| -> futures::future::BoxFuture<'static, anyhow::Result<()>> {
-                Box::pin(async move {
-                    let spec = crate::indexer::Spec {
-                        root,
-                        repos: Vec::new(),
-                        llm: false,
-                        llm_key: None,
-                        git: Default::default(),
-                        rewrite: Vec::new(),
-                        paths: Vec::new(),
-                        steps: Vec::new(),
-                        tidy: true,
-                    };
-                    crate::indexer::run(&spec, job).await?;
-                    // Earlier versions the org map remembered may be gone now.
-                    app.current.read().await.past.lock().await.clear();
-                    Ok(())
-                })
-            }
-        };
-        app.jobs
-            .submit("tidy", "tidy", by, rid.map(|r| r.0 .0), work)
+        cleanup(&app, root, by, rid.map(|r| r.0 .0), None)
     };
     let s = run.await.map_err(fail)?;
     let r = s.job.record();
@@ -544,6 +556,13 @@ fn index_work(
                     Level::Error,
                     Kind::Error,
                     format!("reload failed: {e:#}"),
+                ));
+            }
+            if let Err(e) = cleanup(&app, root, None, None, Some("After indexing")) {
+                job.emit(Event::new(
+                    Level::Warn,
+                    Kind::Warning,
+                    format!("cleanup not queued: {e:#}"),
                 ));
             }
             Ok(())

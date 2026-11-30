@@ -28,7 +28,8 @@ flowchart TD
 - **Storing.** Each run writes a new version of the Lance tables (`symbols`, `edges`, `file_facts`,
   `search`, `enrichment`, `flows`, `style_guide`, `repo_meta`). Readers always see a complete version;
   the graph's stay for `index_history_days`, for the org map at an earlier version, and the
-  other tables' for a day. Embeddings and LLM output are reused for code that did not change.
+  other tables' for two auto-index intervals (15 minutes to an hour; an hour without
+  auto-indexing). Embeddings and LLM output are reused for code that did not change.
 - **Reading.** The engine loads the newest version and builds the symbol graph in memory with
   `petgraph`. A whole organisation's graph fits in memory, so traversals need no graph database.
 - **The team's knowledge.** The ledger (`_ledger`), discussions (`_discussions`) and conventions sit
