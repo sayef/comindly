@@ -8,7 +8,7 @@ use std::collections::HashMap;
 
 use crate::embed::{rank, Embedder};
 use crate::graph::CodeGraph;
-use crate::model::{Symbol, SymbolKind};
+use crate::model::SymbolKind;
 
 /// Per-symbol LLM enrichment keyed by rendered symbol id: `(summary, generated_queries)`.
 pub type Enrichment = HashMap<String, (String, Vec<String>)>;
@@ -18,7 +18,6 @@ pub use comindly_api::search::SearchHit;
 /// Retrieve candidates for `query` through the open `tables` and rank them. `limit` caps results.
 pub async fn hybrid(
     tables: &crate::index::Tables,
-    by_id: &HashMap<String, Symbol>,
     graph: &CodeGraph,
     enrichment: &Enrichment,
     embedder: &Embedder,
@@ -27,7 +26,7 @@ pub async fn hybrid(
 ) -> anyhow::Result<Vec<SearchHit>> {
     let qvec = embedder.embed_query(query);
     let candidates = tables.hybrid_search(query, qvec, 80).await?;
-    let mut hits = rank_candidates(candidates, by_id, graph, enrichment, query);
+    let mut hits = rank_candidates(candidates, graph, enrichment, query);
     hits.truncate(limit);
     Ok(hits)
 }
@@ -35,7 +34,6 @@ pub async fn hybrid(
 /// Blocking variant for the CLI (spawns its own runtime under the hood).
 pub fn hybrid_blocking(
     uri: &str,
-    by_id: &HashMap<String, Symbol>,
     graph: &CodeGraph,
     enrichment: &Enrichment,
     embedder: &Embedder,
@@ -44,7 +42,7 @@ pub fn hybrid_blocking(
 ) -> anyhow::Result<Vec<SearchHit>> {
     let qvec = embedder.embed_query(query);
     let candidates = crate::index::hybrid_search_blocking(uri, query, qvec, 80)?;
-    let mut hits = rank_candidates(candidates, by_id, graph, enrichment, query);
+    let mut hits = rank_candidates(candidates, graph, enrichment, query);
     hits.truncate(limit);
     Ok(hits)
 }
@@ -84,7 +82,6 @@ pub fn markdown(query: &str, hits: &[SearchHit]) -> String {
 /// Apply comindly's code-aware + centrality boosts to native-retrieval candidates `(id, base)`.
 pub fn rank_candidates(
     candidates: Vec<(String, f32)>,
-    by_id: &HashMap<String, Symbol>,
     graph: &CodeGraph,
     enrichment: &Enrichment,
     query: &str,
@@ -95,7 +92,7 @@ pub fn rank_candidates(
     let mut ranked: Vec<SearchHit> = candidates
         .into_iter()
         .filter_map(|(rid, base)| {
-            let sym = by_id.get(&rid)?;
+            let sym = graph.symbol(&rid)?;
             let deps = graph.dependents_count(&rid);
             let enr = enrichment.get(&rid);
 

@@ -103,6 +103,11 @@ impl CodeGraph {
     pub fn node_count(&self) -> usize {
         self.g.node_count()
     }
+
+    /// The symbol with rendered id `id`.
+    pub fn symbol(&self, id: &str) -> Option<&Symbol> {
+        self.by_id.get(id).map(|&i| &self.g[i].sym)
+    }
     pub fn edge_count(&self) -> usize {
         self.g.edge_count()
     }
