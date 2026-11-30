@@ -227,6 +227,20 @@ pub(super) async fn storage(State(app): State<Shared>) -> Reply<api::IndexStorag
     run.await.map(Json).map_err(fail)
 }
 
+/// Refuse to write an index a team server runs, unless this is that server: its jobs go to its queue.
+async fn run_here(app: &Shared, root: &str) -> anyhow::Result<()> {
+    if app.server.is_some() {
+        return Ok(());
+    }
+    match crate::storage::owner(root).await {
+        Some(url) => anyhow::bail!(
+            "the team server at {url} runs this index; index there so the job joins its queue: \
+             `comindly use {url} <name>`, then `comindly link`"
+        ),
+        None => Ok(()),
+    }
+}
+
 /// Queue a cleanup of old index versions, a job of its own that waits its turn like indexing;
 /// `why` opens its log.
 fn cleanup(
@@ -278,6 +292,7 @@ pub(super) async fn tidy(
             .root
             .clone()
             .context("read-only UI")?;
+        run_here(&app, &root).await?;
         cleanup(&app, root, by, rid.map(|r| r.0 .0), None)
     };
     let s = run.await.map_err(fail)?;
@@ -404,7 +419,8 @@ pub(super) async fn begin(
         "a team server indexes its own repository list; add repositories on its Repositories page"
     );
     let session = app.current.read().await.clone();
-    session.data.root.clone().context("read-only UI")?;
+    let root = session.data.root.clone().context("read-only UI")?;
+    run_here(app, &root).await?;
     if !drop_unlisted && paths.is_empty() {
         let indexed = session.data.graph.repos().into_iter().collect();
         let listed: Vec<String> = app
