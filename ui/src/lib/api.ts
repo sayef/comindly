@@ -318,6 +318,8 @@ export interface TeamSettings {
   auto_index?: boolean;
   auto_index_llm?: boolean;
   auto_index_minutes?: number;
+  /** Days the org map's earlier versions are kept, 7 to 3650. */
+  index_history_days?: number;
   repos?: string[];
   /** Absent until teams are set up. */
   teams?: TeamDef[] | null;
@@ -729,6 +731,8 @@ export const api = {
   startIndex: (llm: boolean, drop_unlisted = false, rewrite: PromptTaskName[] = [], steps: PromptTaskName[] = []) =>
     post("/api/v1/index", { llm, drop_unlisted, rewrite, steps }),
   cancelIndex: () => post("/api/v1/index/cancel", {}),
+  indexStorage: () => get<{ bytes: number; old_versions: number; history_days: number }>("/api/v1/index/storage"),
+  tidyIndex: () => post<{ message: string; id: string }>("/api/v1/index/tidy", {}),
   cancelJob: (id: string) => post(`/api/v1/jobs/${id}/cancel`, {}),
   jobs: () => get<{ jobs: JobRow[] }>("/api/v1/jobs").then((r) => r.jobs),
   job: (id: string) => get<JobDetail>(`/api/v1/jobs/${encodeURIComponent(id)}`),

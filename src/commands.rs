@@ -285,6 +285,7 @@ fn with_engine(flag: Option<&str>, c: &Client, cmd: Cmd) -> ExitCode {
             (Ok(paths), Ok(steps)) => index(c, !no_llm, Vec::new(), paths, steps),
             (Err(e), _) | (_, Err(e)) => fail(e),
         },
+        Cmd::Tidy => tidy(c),
         Cmd::Repos { what } => to_code(repos(c, what)),
         Cmd::Team { what } => to_code(team(c, what)),
         Cmd::Prompts { what } => to_code(prompts(c, what)),
@@ -331,7 +332,7 @@ fn index(
     paths: Vec<String>,
     steps: Vec<Task>,
 ) -> ExitCode {
-    let run = async {
+    ended(block(async {
         let started: api::IndexStarted = c
             .post(
                 "/api/v1/index",
@@ -344,13 +345,30 @@ fn index(
                 },
             )
             .await?;
+        follow(c, started, "indexing").await
+    }))
+}
+
+/// Queue the removal of old index versions and follow it here.
+fn tidy(c: &Client) -> ExitCode {
+    ended(block(async {
+        let started: api::IndexStarted = c
+            .post("/api/v1/index/tidy", &serde_json::Map::new())
+            .await?;
+        follow(c, started, "removing old index versions").await
+    }))
+}
+
+/// Follow a started job to its end; Ctrl-C cancels the job, not just this view.
+async fn follow(c: &Client, started: api::IndexStarted, doing: &str) -> Result<api::Status> {
+    {
         let id = started.id;
         match started.position {
             Some(_) => term::note(&format!(
                 "waiting on {} (job {id}); it starts when the jobs before it end",
                 c.base()
             )),
-            None => term::note(&format!("indexing on {} (job {id})", c.base())),
+            None => term::note(&format!("{doing} on {} (job {id})", c.base())),
         }
         let mut out = term::Events::default();
         let follow = c.follow(&id, |e| out.show(e));
@@ -366,9 +384,13 @@ fn index(
             }
         }
         let job: api::JobDetail = c.get(&format!("/api/v1/jobs/{id}"), &()).await?;
-        anyhow::Ok(job.job.status)
-    };
-    match block(run) {
+        Ok(job.job.status)
+    }
+}
+
+/// The exit code for how a followed job ended.
+fn ended(status: Result<api::Status>) -> ExitCode {
+    match status {
         Ok(api::Status::Succeeded) => ExitCode::SUCCESS,
         Ok(status) => fail(anyhow::anyhow!(
             "the job ended {}",

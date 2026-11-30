@@ -145,6 +145,8 @@ export function SettingsPage() {
 
       {(!server || me.data?.role === "admin") && <LoggingSection />}
 
+      {(!server || me.data?.role === "admin") && <StorageSection />}
+
       {!server && (
         <Section title="Freshness" description="How often the app, the MCP server and hooks check for a newer index version.">
           <form
@@ -203,6 +205,75 @@ function AboutSection({ server, index, config }: { server: boolean; index: strin
         {health.data && row("Version", health.data.version)}
         {server && ways.length > 0 && row("Sign-in", <span className="font-sans">{ways.join(", ")}</span>)}
       </dl>
+    </Section>
+  );
+}
+
+/** "812 MB", "3.4 GB". */
+function size(bytes: number): string {
+  const gb = bytes / 1024 ** 3;
+  return gb >= 1 ? `${gb.toFixed(1)} GB` : `${Math.round(bytes / 1024 ** 2)} MB`;
+}
+
+/** What the index takes, how long the org map's history stays, and removing old versions now. */
+function StorageSection() {
+  const qc = useQueryClient();
+  const storage = useQuery({ queryKey: ["index-storage"], queryFn: api.indexStorage, retry: false });
+  const team = useQuery({ queryKey: ["team"], queryFn: api.team });
+  const [daysEdit, setDays] = useState<string | null>(null);
+  const days = daysEdit ?? String(team.data?.settings.index_history_days ?? storage.data?.history_days ?? 30);
+  const daysOk = /^\d+$/.test(days) && Number(days) >= 7 && Number(days) <= 3650;
+  const saveDays = useMutation({
+    mutationFn: () => api.saveTeam({ ...team.data!.settings, index_history_days: Number(days) }, team.data!.version),
+    meta: { inline: true },
+    onSuccess: () => (setDays(null), qc.invalidateQueries({ queryKey: ["team"] }), qc.invalidateQueries({ queryKey: ["index-storage"] })),
+  });
+  const tidy = useMutation({
+    mutationFn: api.tidyIndex,
+    meta: { inline: true },
+    onSuccess: () => (qc.invalidateQueries({ queryKey: ["jobs"] }), qc.invalidateQueries({ queryKey: ["index-job"] })),
+  });
+  const st = storage.data;
+  return (
+    <Section
+      title="Storage"
+      description="Each index run writes a new version of the index and removes old ones when it ends. The org map's earlier versions stay as long as set here; other old versions go after a day."
+    >
+      {st && (
+        <p className="text-sm">
+          The index takes <span className="font-semibold tabular-nums">{size(st.bytes)}</span>, including{" "}
+          <span className="tabular-nums">{st.old_versions}</span> old {st.old_versions === 1 ? "version" : "versions"} of its tables.
+        </p>
+      )}
+      {storage.error && <Notice ok={false} message={storage.error.message} />}
+      <div className="flex flex-wrap items-center gap-2 text-sm">
+        Keep the org map's earlier versions for
+        <Input
+          type="number"
+          min={7}
+          max={3650}
+          className="h-8 w-20"
+          value={days}
+          disabled={!team.data || saveDays.isPending}
+          onChange={(e) => setDays(e.target.value)}
+          aria-label="Days the org map's earlier versions are kept"
+        />
+        days
+        {daysEdit !== null && (
+          <Button size="sm" variant="outline" disabled={!daysOk} loading={saveDays.isPending} onClick={() => saveDays.mutate()}>
+            Save
+          </Button>
+        )}
+        {daysEdit !== null && !daysOk && <span className="text-xs text-warning">Between 7 and 3650 days</span>}
+      </div>
+      <div>
+        <Button variant="outline" loading={tidy.isPending} onClick={() => tidy.mutate()}>
+          Remove old versions now
+        </Button>
+      </div>
+      {tidy.data && <Notice ok message={`${tidy.data.message}; follow it on the Activity page`} />}
+      {saveDays.error && <Notice ok={false} message={saveDays.error.message} />}
+      {tidy.error && <Notice ok={false} message={tidy.error.message} />}
     </Section>
   );
 }

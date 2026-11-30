@@ -13,7 +13,7 @@ import { api, type JobRow, type JobStatus } from "@/lib/api";
 import { useAccess } from "@/lib/me";
 import { ago, cn } from "@/lib/utils";
 
-const KIND: Record<string, string> = { index: "Indexing" };
+const KIND: Record<string, string> = { index: "Indexing", tidy: "Removing old versions" };
 const kind = (k: string) => KIND[k] ?? k[0].toUpperCase() + k.slice(1);
 /** "Today, 15:53", "Yesterday, 09:10" or "23 Oct, 18:02". */
 function when(iso: string): string {

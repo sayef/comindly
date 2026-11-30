@@ -470,6 +470,37 @@ pub struct Tidied {
     pub bytes: u64,
 }
 
+/// What the index at a location takes: every file, and the versions older than the latest.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct Storage {
+    pub bytes: u64,
+    pub old_versions: u64,
+}
+
+/// What the index at `uri` takes now.
+pub async fn storage(uri: &str) -> Result<Storage> {
+    let (store, path) = lance_io::object_store::ObjectStore::from_uri(uri)
+        .await
+        .with_context(|| format!("open {uri}"))?;
+    let mut out = Storage::default();
+    let mut files = store.inner.list(Some(&path));
+    while let Some(f) = files.try_next().await? {
+        out.bytes += f.size;
+    }
+    let db = crate::storage::connect(uri).execute().await?;
+    for name in db.table_names().execute().await? {
+        let n = db
+            .open_table(&name)
+            .execute()
+            .await?
+            .list_versions()
+            .await?
+            .len();
+        out.old_versions += n.saturating_sub(1) as u64;
+    }
+    Ok(out)
+}
+
 /// Tables written by appending; every other table is overwritten whole on each write.
 const APPENDED: &[&str] = &["source_blobs"];
 
@@ -1647,6 +1678,7 @@ mod tests {
         }
         let (sv, ev) = latest_versions(uri).await.unwrap();
         assert_eq!(graph_versions(uri).await.unwrap().len(), 3);
+        assert_eq!(storage(uri).await.unwrap().old_versions, 4);
 
         write_repo_meta(uri, "orders", "abc").await.unwrap();
         write_repo_meta(uri, "orders", "def").await.unwrap();
@@ -1662,6 +1694,9 @@ mod tests {
         assert_eq!(latest_versions(uri).await.unwrap(), (sv, ev));
         let left = graph_versions(uri).await.unwrap();
         assert_eq!((left.len(), left[0].0, left[0].1), (1, sv, ev));
+        let st = storage(uri).await.unwrap();
+        assert_eq!(st.old_versions, 0);
+        assert!(st.bytes > 0);
         assert!(read_graph(uri).await.is_ok());
         std::fs::remove_dir_all(&dir).ok();
     }

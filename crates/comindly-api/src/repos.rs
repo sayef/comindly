@@ -134,6 +134,14 @@ pub struct IndexRequest {
     pub steps: Vec<crate::prompts::Task>,
 }
 
+/// `GET /api/v1/index/storage`: what the index takes, and how long the org map's history is kept.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct IndexStorage {
+    pub bytes: u64,
+    pub old_versions: u64,
+    pub history_days: usize,
+}
+
 /// The job that runs it; `position` when it waits, 1 for the next to run.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct IndexStarted {

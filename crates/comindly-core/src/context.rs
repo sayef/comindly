@@ -37,6 +37,8 @@ pub struct Settings {
     pub auto_index_every: std::time::Duration,
     /// Days without a post after which indexing closes a discussion; 0 never.
     pub discussion_inactive_days: usize,
+    /// Days the org map's earlier versions are kept.
+    pub index_history_days: usize,
     /// LLM tasks this run writes again from scratch instead of reusing what is stored.
     pub rewrite: std::collections::BTreeSet<crate::prompts::Task>,
 }
@@ -47,6 +49,10 @@ pub const MAX_AUTO_INDEX_MINUTES: usize = 1440;
 /// Default days without a post before a discussion closes as inactive.
 pub const DISCUSSION_INACTIVE_DAYS: usize = 30;
 pub const MAX_DISCUSSION_INACTIVE_DAYS: usize = 3650;
+/// Default, fewest and most days the org map's earlier versions are kept.
+pub const INDEX_HISTORY_DAYS: usize = 30;
+pub const MIN_INDEX_HISTORY_DAYS: usize = 7;
+pub const MAX_INDEX_HISTORY_DAYS: usize = 3650;
 
 impl Settings {
     /// `env` looks up overrides such as `COMINDLY_LLM_MODEL`.
@@ -107,6 +113,10 @@ impl Settings {
                 .discussion_inactive_days
                 .unwrap_or(DISCUSSION_INACTIVE_DAYS)
                 .min(MAX_DISCUSSION_INACTIVE_DAYS),
+            index_history_days: team
+                .index_history_days
+                .unwrap_or(INDEX_HISTORY_DAYS)
+                .clamp(MIN_INDEX_HISTORY_DAYS, MAX_INDEX_HISTORY_DAYS),
             rewrite: Default::default(),
         }
     }

@@ -18,7 +18,9 @@ constants, settings defaults, environment variables, YAML config and Terraform; 
 route reaches every client of it.
 
 **Versions.** Each build writes a new version of the index; readers always see a complete one. The org map
-can be shown at any version from the last 30 days; older versions are removed after each build.
+can be shown at any earlier version for `index_history_days` (30 by default); older versions are removed
+after each build. Admins see what the index takes, and can remove old versions at once, under Settings →
+Storage.
 
 **The ledger.** Typed records (`attempt`, `decision`, `constraint`, `gotcha`, `intent`, `question`)
 anchored to symbols with a fingerprint of the code they describe:

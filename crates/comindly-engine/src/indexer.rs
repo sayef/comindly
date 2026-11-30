@@ -32,6 +32,9 @@ pub struct Spec {
     /// The LLM steps to run; none: the team settings decide.
     #[serde(default)]
     pub steps: Vec<crate::prompts::Task>,
+    /// Only remove old index versions; index nothing.
+    #[serde(default)]
+    pub tidy: bool,
 }
 
 /// Run `spec` in a child process, its events going to `job`; cancelling `job` stops it.
@@ -253,12 +256,17 @@ pub fn child() -> Result<()> {
             cancel.cancel();
         });
         let run = async {
+            if spec.tidy {
+                return crate::pipeline::tidy_index(&ctx).await;
+            }
             let sources = if spec.paths.is_empty() {
                 crate::pipeline::checkout(&ctx, &crate::config::expanded(&spec.repos)).await?
             } else {
                 spec.paths.iter().map(crate::pipeline::Source::at).collect()
             };
-            crate::pipeline::link(&ctx, sources, true, scip).await
+            crate::pipeline::link(&ctx, sources, true, scip)
+                .await
+                .map(|_| ())
         };
         let result = run.await;
         out.end_step(None);

@@ -61,6 +61,9 @@ pub struct TeamSettings {
     /// Days without a post after which indexing closes a discussion (default 30, 0 never).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub discussion_inactive_days: Option<usize>,
+    /// Days the org map's earlier versions are kept (default 30, at least 7).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub index_history_days: Option<usize>,
     /// Clone URLs of the team's repositories, so everyone can get the same set.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub repos: Vec<String>,
