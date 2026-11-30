@@ -101,7 +101,8 @@ pub(super) async fn save(
         };
         app.set_team(next);
         if format_changed {
-            app.reload_mcp(&root);
+            let graph = app.current.read().await.graph();
+            app.reload_mcp(&root, graph);
         }
         anyhow::Ok(if reindex {
             "saved; the new embedding model needs a full re-index"

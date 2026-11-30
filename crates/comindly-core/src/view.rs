@@ -1,5 +1,7 @@
 //! What the apps show of an index — graph, contracts, ledger, conventions, dependencies — read once.
 
+use std::sync::Arc;
+
 use crate::conventions::Convention;
 use crate::graph::{CodeGraph, ContractView};
 use crate::ledger::Entry;
@@ -10,9 +12,10 @@ pub use comindly_api::view::View;
 
 /// Everything the UI shows, loaded from an index.
 pub struct Data {
-    pub graph: CodeGraph,
-    pub symbols: Vec<Symbol>,
-    pub edges: Vec<Edge>,
+    /// Shared with the MCP server, so the graph is in memory once.
+    pub graph: Arc<CodeGraph>,
+    pub symbols: Arc<Vec<Symbol>>,
+    pub edges: Arc<Vec<Edge>>,
     pub contracts: Vec<ContractView>,
     pub entries: Vec<Entry>,
     /// Measured conventions; `manual` holds the team's changes to them.
@@ -67,9 +70,9 @@ impl Data {
         let graph = CodeGraph::build(&symbols, &edges);
         Data {
             contracts: graph.contracts(None, false),
-            graph,
-            symbols,
-            edges,
+            graph: Arc::new(graph),
+            symbols: Arc::new(symbols),
+            edges: Arc::new(edges),
             entries: v.entries.into_owned(),
             conventions: v.conventions.into_owned(),
             manual: v.manual.into_owned(),
@@ -83,9 +86,9 @@ impl Data {
     /// No index yet: an empty view of `root` that says why.
     pub fn empty(root: &str, problem: String) -> Data {
         Data {
-            graph: CodeGraph::build(&[], &[]),
-            symbols: Vec::new(),
-            edges: Vec::new(),
+            graph: Arc::new(CodeGraph::build(&[], &[])),
+            symbols: Default::default(),
+            edges: Default::default(),
             contracts: Vec::new(),
             entries: Vec::new(),
             conventions: Vec::new(),

@@ -55,10 +55,15 @@ struct Extras {
 
 struct Search {
     embedder: Arc<crate::embed::Embedder>,
-    by_id: HashMap<String, crate::model::Symbol>,
 }
 
 impl Session {
+    /// The loaded graph, to share with agents.
+    fn graph(&self) -> crate::mcp::Graph {
+        let d = &self.data;
+        (d.graph.clone(), d.symbols.clone(), d.edges.clone())
+    }
+
     async fn extras(&self) -> &Extras {
         self.extras
             .get_or_init(|| async {
@@ -95,13 +100,7 @@ impl Session {
                         .await
                         .ok()?
                         .ok()?;
-                let by_id = self
-                    .data
-                    .symbols
-                    .iter()
-                    .map(|s| (s.id.render(), s.clone()))
-                    .collect();
-                Some(Search { embedder, by_id })
+                Some(Search { embedder })
             })
             .await
             .as_ref()
@@ -288,12 +287,13 @@ impl AppState {
         let repos: Vec<String> = data.graph.repos().into_iter().map(|(r, _)| r).collect();
         let team = self.backfill_teams(root, team, &repos).await;
         self.set_team(team);
+        let graph = (data.graph.clone(), data.symbols.clone(), data.edges.clone());
         *self.current.write().await = Arc::new(Session::open(data, fresh, self.team.clone()).await);
         if let (Some(b), Some(a)) = (before, crate::memory::resident()) {
             let (b, a) = (crate::memory::human(b), crate::memory::human(a));
             tracing::info!("index loaded for the app; memory {b} before, {a} after");
         }
-        self.reload_mcp(root);
+        self.reload_mcp(root, graph);
         Ok(())
     }
 
@@ -348,7 +348,7 @@ impl AppState {
     }
 
     /// Load the index at `root` for agents in the background, keeping the previous one until then.
-    fn reload_mcp(&self, root: &str) {
+    fn reload_mcp(&self, root: &str, graph: crate::mcp::Graph) {
         let Some(mcp) = self.mcp.clone() else {
             return;
         };
@@ -362,7 +362,7 @@ impl AppState {
         let teams = self.team.clone();
         tokio::spawn(async move {
             let before = crate::memory::resident();
-            match crate::mcp::load(&uri, markdown, fresh).await {
+            match crate::mcp::load_with(&uri, markdown, fresh, Some(graph)).await {
                 // A slower, older load never replaces a newer one.
                 Ok(mut server)
                     if latest.load(std::sync::atomic::Ordering::SeqCst) == generation =>
@@ -429,7 +429,8 @@ pub fn serve(data: Data, listener: std::net::TcpListener, access: Access) -> Res
     });
     if let Some(root) = root {
         let _guard = rt.enter();
-        state.reload_mcp(&root);
+        let graph = rt.block_on(async { state.current.read().await.graph() });
+        state.reload_mcp(&root, graph);
         let s = state.clone();
         rt.block_on(async move {
             let stored = crate::team::load(&root).await.unwrap_or_default();
@@ -1334,7 +1335,6 @@ async fn search(Cur(s): Cur, Query(q): Query<api::SearchQuery>) -> Reply<Vec<api
         let limit = if q.repo.is_some() { 60 } else { 20 };
         let mut hits = crate::search::hybrid(
             tables,
-            &engine.by_id,
             &s.data.graph,
             &extras.enrichment,
             &engine.embedder,
@@ -1387,9 +1387,10 @@ async fn agent_view(
         None => {
             let root = s.data.root.clone().unwrap_or_default();
             let uri = format!("{}/_graph", root.trim_end_matches('/'));
-            let mut server = crate::mcp::load(&uri, true, app.config().fresh())
-                .await
-                .map_err(|e| failure(StatusCode::SERVICE_UNAVAILABLE, error_text(&e)))?;
+            let mut server =
+                crate::mcp::load_with(&uri, true, app.config().fresh(), Some(s.graph()))
+                    .await
+                    .map_err(|e| failure(StatusCode::SERVICE_UNAVAILABLE, error_text(&e)))?;
             server.teams = app.team.clone();
             if let Ok(mut m) = slot.write() {
                 m.get_or_insert_with(|| server.clone());
