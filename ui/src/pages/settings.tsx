@@ -237,7 +237,7 @@ function StorageSection() {
   return (
     <Section
       title="Storage"
-      description="Each index run writes a new version of the index and removes old ones when it ends. The org map's earlier versions stay as long as set here; other old versions go after a day."
+      description="Each index run writes a new version of the index; a cleanup after it, on the Activity page, removes old ones. The org map's earlier versions stay as long as set here; other old versions go within an hour, sooner when auto-indexing runs often."
     >
       {st && (
         <p className="text-sm">

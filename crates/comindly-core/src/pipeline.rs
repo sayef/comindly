@@ -279,9 +279,6 @@ pub fn link<'a>(
             cross_repo_edges: edges.iter().filter(|e| e.cross_repo).count(),
             dependencies,
         };
-        // The graph is written; let its memory go before the cleanup, which can take a while.
-        drop((symbols, edges));
-        tidy(ctx, &dst).await;
         Ok(report)
     })
 }
@@ -400,14 +397,20 @@ pub fn index_repo<'a>(
             false,
             &roots,
         )
-        .await?;
-        tidy(ctx, &dst).await;
-        Ok(())
+        .await
     })
 }
 
-/// How long other tables' old versions stay, for readers still on them.
-const KEEP_VERSIONS: chrono::TimeDelta = chrono::TimeDelta::days(1);
+/// How long other tables' old versions stay, for readers still on them: two auto-index
+/// intervals, from 15 minutes to an hour; an hour without auto-indexing.
+fn keep_versions(s: &crate::context::Settings) -> chrono::TimeDelta {
+    let hour = chrono::TimeDelta::hours(1);
+    if !s.auto_index {
+        return hour;
+    }
+    let twice = chrono::TimeDelta::from_std(s.auto_index_every * 2).unwrap_or(hour);
+    twice.clamp(chrono::TimeDelta::minutes(15), hour)
+}
 
 /// Remove the index's old versions as a job of its own.
 pub async fn tidy_index(ctx: &IndexContext) -> Result<()> {
@@ -420,10 +423,10 @@ pub async fn tidy_index(ctx: &IndexContext) -> Result<()> {
     Ok(())
 }
 
-/// Drop old index versions; a failure is only a warning, since the new index is already written.
+/// Drop old index versions; a failure is only a warning, since the index itself is unharmed.
 async fn tidy(ctx: &IndexContext, dst: &str) {
     let history = chrono::TimeDelta::days(ctx.settings.index_history_days as i64);
-    match crate::index::tidy(dst, history, KEEP_VERSIONS).await {
+    match crate::index::tidy(dst, history, keep_versions(&ctx.settings)).await {
         Ok(t) if t.versions > 0 => ctx.report.note(format!(
             "removed {} old index versions ({} MB)",
             t.versions,
@@ -540,8 +543,6 @@ async fn index_changes(ctx: &IndexContext, source: &Source, base: &str) -> Resul
         symbols.len(),
         edges.len()
     ));
-    drop((symbols, edges, facts));
-    tidy(ctx, &dst).await;
     Ok(())
 }
 
@@ -1512,6 +1513,20 @@ fn short(sha: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn old_versions_follow_the_auto_index_interval() {
+        let at = |auto: bool, minutes: u64| {
+            let mut s = crate::context::Settings::resolve(&Default::default(), |_| None);
+            s.auto_index = auto;
+            s.auto_index_every = std::time::Duration::from_secs(60 * minutes);
+            keep_versions(&s).num_minutes()
+        };
+        assert_eq!(at(false, 10), 60);
+        assert_eq!(at(true, 10), 20);
+        assert_eq!(at(true, 1), 15);
+        assert_eq!(at(true, 240), 60);
+    }
+
     use super::*;
     use crate::styleguide::Section;
 
