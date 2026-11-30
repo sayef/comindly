@@ -273,14 +273,16 @@ pub fn link<'a>(
         crate::index::write_repo_commits(&dst, &heads).await?;
         crate::landed::resolve(ctx, &heads, &mut logs).await;
         crate::index::write_repo_logs(&dst, &logs).await?;
-        tidy(ctx, &dst).await;
-
-        Ok(LinkReport {
+        let report = LinkReport {
             symbols: symbols.len(),
             edges: edges.len(),
             cross_repo_edges: edges.iter().filter(|e| e.cross_repo).count(),
             dependencies,
-        })
+        };
+        // The graph is written; let its memory go before the cleanup, which can take a while.
+        drop((symbols, edges));
+        tidy(ctx, &dst).await;
+        Ok(report)
     })
 }
 
@@ -527,6 +529,7 @@ async fn index_changes(ctx: &IndexContext, source: &Source, base: &str) -> Resul
         symbols.len(),
         edges.len()
     ));
+    drop((symbols, edges, facts));
     tidy(ctx, &dst).await;
     Ok(())
 }
