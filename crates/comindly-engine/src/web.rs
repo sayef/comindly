@@ -508,6 +508,8 @@ pub fn serve(data: Data, listener: std::net::TcpListener, access: Access) -> Res
         .route("/api/v1/repos/remote/add", post(repos::remote_add))
         .route("/api/v1/index", get(repos::job).post(repos::start))
         .route("/api/v1/index/cancel", post(repos::cancel))
+        .route("/api/v1/index/storage", get(repos::storage))
+        .route("/api/v1/index/tidy", post(repos::tidy))
         .route("/api/v1/index/watch", get(repos::watch_state))
         .route("/api/v1/answer/find", get(answers::find))
         .route("/api/v1/answer/search", get(answers::search))

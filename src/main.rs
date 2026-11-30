@@ -89,6 +89,8 @@ pub enum Cmd {
         #[arg(long, value_delimiter = ',', value_name = "TASK")]
         rewrite: Vec<String>,
     },
+    /// Remove the index's old versions now (indexing also does this when it ends)
+    Tidy,
     /// Zoom, blast radius, and context pack for a symbol
     Explore { focus: String },
     /// Graph-aware hybrid code search

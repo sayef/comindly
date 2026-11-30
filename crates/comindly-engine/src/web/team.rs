@@ -91,6 +91,14 @@ pub(super) async fn save(
             next.llm_concurrency.is_none_or(|n| (1..=64).contains(&n)),
             "LLM requests at once: between 1 and 64"
         );
+        {
+            use crate::context::{MAX_INDEX_HISTORY_DAYS as MAX, MIN_INDEX_HISTORY_DAYS as MIN};
+            anyhow::ensure!(
+                next.index_history_days
+                    .is_none_or(|d| (MIN..=MAX).contains(&d)),
+                "the org map's history: between {MIN} and {MAX} days"
+            );
+        }
         // Teams have their own endpoints; this form never changes them.
         next.teams = current.settings.teams.clone();
         let reindex = next.embed_model != current.settings.embed_model;

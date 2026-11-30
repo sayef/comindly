@@ -406,13 +406,24 @@ pub fn index_repo<'a>(
     })
 }
 
-/// How long the org map's earlier versions stay, and other tables' old versions for readers still on them.
-const KEEP_HISTORY: chrono::TimeDelta = chrono::TimeDelta::days(30);
+/// How long other tables' old versions stay, for readers still on them.
 const KEEP_VERSIONS: chrono::TimeDelta = chrono::TimeDelta::days(1);
+
+/// Remove the index's old versions as a job of its own.
+pub async fn tidy_index(ctx: &IndexContext) -> Result<()> {
+    ctx.report.step("Removing old index versions");
+    tidy(ctx, &ctx.graph()).await;
+    ctx.report.done(format!(
+        "kept the org map's versions from the last {} days",
+        ctx.settings.index_history_days
+    ));
+    Ok(())
+}
 
 /// Drop old index versions; a failure is only a warning, since the new index is already written.
 async fn tidy(ctx: &IndexContext, dst: &str) {
-    match crate::index::tidy(dst, KEEP_HISTORY, KEEP_VERSIONS).await {
+    let history = chrono::TimeDelta::days(ctx.settings.index_history_days as i64);
+    match crate::index::tidy(dst, history, KEEP_VERSIONS).await {
         Ok(t) if t.versions > 0 => ctx.report.note(format!(
             "removed {} old index versions ({} MB)",
             t.versions,

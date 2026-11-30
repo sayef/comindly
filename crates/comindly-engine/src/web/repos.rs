@@ -200,6 +200,90 @@ pub(super) async fn change(
     }
 }
 
+/// What the loaded index takes, and how long the org map's history is kept.
+pub(super) async fn storage(State(app): State<Shared>) -> Reply<api::IndexStorage> {
+    let run = async {
+        let root = app
+            .current
+            .read()
+            .await
+            .data
+            .root
+            .clone()
+            .context("read-only UI")?;
+        let graph = format!("{}/_graph", root.trim_end_matches('/'));
+        let st = crate::index::storage(&graph).await?;
+        let team = crate::team::load(&root)
+            .await
+            .map(|t| t.settings)
+            .unwrap_or_default();
+        let history_days = crate::context::Settings::resolve(&team, |_| None).index_history_days;
+        anyhow::Ok(api::IndexStorage {
+            bytes: st.bytes,
+            old_versions: st.old_versions,
+            history_days,
+        })
+    };
+    run.await.map(Json).map_err(fail)
+}
+
+/// Queue the removal of old index versions; it waits for indexing before it, like any job.
+pub(super) async fn tidy(
+    who: super::Member,
+    rid: Option<axum::Extension<super::RequestId>>,
+    State(app): State<Shared>,
+) -> Reply<api::IndexStarted> {
+    let by = who.map(|w| w.email.clone());
+    let run = async {
+        let root = app
+            .current
+            .read()
+            .await
+            .data
+            .root
+            .clone()
+            .context("read-only UI")?;
+        let work = {
+            let app = app.clone();
+            move |job: Arc<crate::jobs::Running>| -> futures::future::BoxFuture<'static, anyhow::Result<()>> {
+                Box::pin(async move {
+                    let spec = crate::indexer::Spec {
+                        root,
+                        repos: Vec::new(),
+                        llm: false,
+                        llm_key: None,
+                        git: Default::default(),
+                        rewrite: Vec::new(),
+                        paths: Vec::new(),
+                        steps: Vec::new(),
+                        tidy: true,
+                    };
+                    crate::indexer::run(&spec, job).await?;
+                    // Earlier versions the org map remembered may be gone now.
+                    app.current.read().await.past.lock().await.clear();
+                    Ok(())
+                })
+            }
+        };
+        app.jobs
+            .submit("tidy", "tidy", by, rid.map(|r| r.0 .0), work)
+    };
+    let s = run.await.map_err(fail)?;
+    let r = s.job.record();
+    let message = match (s.position, s.coalesced) {
+        (None, _) => "removing old index versions".to_string(),
+        (Some(n), false) => format!("queued (position {n})"),
+        (Some(n), true) => format!("already queued (position {n})"),
+    };
+    Ok(Json(api::IndexStarted {
+        ok: true,
+        message,
+        id: r.id,
+        status: r.status,
+        position: s.position,
+    }))
+}
+
 /// Stop the running indexer and everything it started.
 pub(super) async fn cancel(State(app): State<Shared>) -> Json<api::Done> {
     Json(api::Done::new(match app.jobs.running() {
@@ -444,6 +528,7 @@ fn index_work(
                 rewrite,
                 paths,
                 steps,
+                tidy: false,
             };
             crate::indexer::run(&spec, job.clone()).await?;
             // Records written since the last run go into the ledger's snapshot.
