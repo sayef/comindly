@@ -1,8 +1,8 @@
 //! Comindly index — the versioned LanceDB store (local dir or S3).
 //!
 //! Tables: `symbols`, `edges`, `file_facts`, `search`, `enrichment`, `flows`, `style_guide`, `repo_meta`.
-//! Each overwrite creates a new Lance version (prior versions retained), so the newest manifest
-//! is the atomic "latest" pointer. Remote stores use the platform's own credentials.
+//! Each overwrite creates a new Lance version, so the newest manifest is the atomic "latest"
+//! pointer; [`tidy`] drops old versions after each index run. Remote stores use the platform's own credentials.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -147,9 +147,8 @@ fn edges_batch(edges: &[Edge]) -> Result<RecordBatch> {
 }
 
 /// Write `batch` as the full contents of table `name`, creating it if absent and otherwise
-/// overwriting in place. Overwrite creates a **new Lance version** while retaining prior
-/// versions — so the newest version manifest is the atomic "latest" pointer, and older
-/// versions remain available for pinning/rollback (`checkout`). Returns the new version.
+/// overwriting in place. Overwrite creates a new Lance version, so the newest version manifest
+/// is the atomic "latest" pointer. Returns the new version.
 pub(crate) async fn write_versioned(
     db: &lancedb::Connection,
     name: &str,
@@ -453,10 +452,64 @@ pub async fn graph_versions(uri: &str) -> Result<Vec<(u64, u64, String)>> {
 
 async fn versions_of(s: &lancedb::Table, e: &lancedb::Table) -> Result<Vec<(u64, u64, String)>> {
     let (s, e) = (s.list_versions().await?, e.list_versions().await?);
-    Ok(s.iter()
-        .zip(e.iter())
+    // Paired from the newest: pruning can leave one table a version longer at the old end.
+    let mut out: Vec<_> = s
+        .iter()
+        .rev()
+        .zip(e.iter().rev())
         .map(|(a, b)| (a.version, b.version, a.timestamp.to_rfc3339()))
-        .collect())
+        .collect();
+    out.reverse();
+    Ok(out)
+}
+
+/// What [`tidy`] removed: old versions and the bytes they held.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct Tidied {
+    pub versions: u64,
+    pub bytes: u64,
+}
+
+/// Tables written by appending; every other table is overwritten whole on each write.
+const APPENDED: &[&str] = &["source_blobs"];
+
+/// Tables whose older versions are read: the org map at an earlier version.
+const HISTORY: &[&str] = &["symbols", "edges"];
+
+/// Drop old versions from every table at `uri`: those older than `history` from the graph tables,
+/// older than `keep` from the rest. Appended tables are folded together first.
+pub async fn tidy(uri: &str, history: chrono::Duration, keep: chrono::Duration) -> Result<Tidied> {
+    use lancedb::table::OptimizeAction;
+    let db = crate::storage::connect(uri).execute().await?;
+    let mut done = Tidied::default();
+    for name in db.table_names().execute().await? {
+        let tbl = db.open_table(&name).execute().await?;
+        if APPENDED.contains(&name.as_str()) {
+            tbl.optimize(OptimizeAction::Compact {
+                options: Default::default(),
+                remap_options: None,
+            })
+            .await
+            .with_context(|| format!("compact `{name}`"))?;
+        }
+        let stats = tbl
+            .optimize(OptimizeAction::Prune {
+                older_than: Some(if HISTORY.contains(&name.as_str()) {
+                    history
+                } else {
+                    keep
+                }),
+                delete_unverified: Some(false),
+                error_if_tagged_old_versions: Some(false),
+            })
+            .await
+            .with_context(|| format!("prune `{name}`"))?;
+        if let Some(p) = stats.prune {
+            done.versions += p.old_versions;
+            done.bytes += p.bytes_removed;
+        }
+    }
+    Ok(done)
 }
 
 pub fn graph_versions_blocking(uri: &str) -> Result<Vec<(u64, u64, String)>> {
@@ -1582,6 +1635,34 @@ mod tests {
             read_source(uri, "billing", "missing.py").await.unwrap(),
             None
         );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn tidy_keeps_the_latest_graph_and_pairs_from_the_newest() {
+        let dir = std::env::temp_dir().join(format!("comindly-tidy-{}", std::process::id()));
+        let uri = dir.to_str().unwrap();
+        for _ in 0..3 {
+            write_graph(uri, &[], &[]).await.unwrap();
+        }
+        let (sv, ev) = latest_versions(uri).await.unwrap();
+        assert_eq!(graph_versions(uri).await.unwrap().len(), 3);
+
+        write_repo_meta(uri, "orders", "abc").await.unwrap();
+        write_repo_meta(uri, "orders", "def").await.unwrap();
+        let t = tidy(uri, chrono::Duration::days(30), chrono::Duration::zero())
+            .await
+            .unwrap();
+        assert_eq!(t.versions, 1, "only the other tables lose old versions");
+        assert_eq!(graph_versions(uri).await.unwrap().len(), 3);
+        let t = tidy(uri, chrono::Duration::zero(), chrono::Duration::zero())
+            .await
+            .unwrap();
+        assert_eq!(t.versions, 4, "two old versions of each table");
+        assert_eq!(latest_versions(uri).await.unwrap(), (sv, ev));
+        let left = graph_versions(uri).await.unwrap();
+        assert_eq!((left.len(), left[0].0, left[0].1), (1, sv, ev));
+        assert!(read_graph(uri).await.is_ok());
         std::fs::remove_dir_all(&dir).ok();
     }
 }
