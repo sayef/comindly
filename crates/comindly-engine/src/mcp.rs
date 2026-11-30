@@ -48,8 +48,8 @@ pub struct ComindlyServer {
     style_guides: Arc<Vec<(String, String)>>,
     /// Pre-generated flow walkthroughs by entry-point id: `(narration, flow_questions)`.
     flows: Arc<HashMap<String, (String, Vec<String>)>>,
-    /// Symbols by rendered id — used by `search` to look up candidate metadata.
-    symbols: Arc<HashMap<String, Symbol>>,
+    /// Every symbol, shared with the app; look one up by id through `graph`.
+    symbols: Arc<Vec<Symbol>>,
     /// Each repository's recent history, to settle notes on records.
     logs: Arc<crate::index::RepoLogs>,
     /// Query embedder for `search`; `None` if the model could not be loaded (offline).
@@ -124,7 +124,7 @@ impl ComindlyServer {
                 let (repo, opening) = if action == "open" {
                     let repo = p.repo.context("`open` needs the `repo` the work is in")?;
                     anyhow::ensure!(
-                        self.symbols.values().any(|s| s.repo.0 == repo),
+                        self.symbols.iter().any(|s| s.repo.0 == repo),
                         "no indexed repository `{repo}`"
                     );
                     let title = p.title.context("`open` needs a `title`")?;
@@ -145,8 +145,7 @@ impl ComindlyServer {
                         .with_context(|| format!("no discussion `{id}`"))?;
                     (t.discussion.repo, None)
                 };
-                let anchors =
-                    d::anchors(&self.graph, self.symbols.values(), &repo, &p.on, &commits)?;
+                let anchors = d::anchors(&self.graph, self.symbols.iter(), &repo, &p.on, &commits)?;
                 let mut repos: Vec<&str> = anchors.iter().map(|a| a.repo.as_str()).collect();
                 repos.push(&repo);
                 teams.accepts(&by.teams, &repos)?;
@@ -286,8 +285,8 @@ impl ComindlyServer {
         if records.is_empty() {
             return Vec::new();
         }
-        let symbols: Vec<Symbol> = self.symbols.values().cloned().collect();
-        let entries = self.entries(&records, &symbols);
+        let symbols = self.symbols.as_slice();
+        let entries = self.entries(&records, symbols);
         let mut about = crate::ledger::about(&entries, ids);
         // The owners' notes first; notes from other teams after them.
         about.sort_by_key(|e| !e.outside.is_empty());
@@ -315,7 +314,7 @@ impl ComindlyServer {
                 .map(|focus| {
                     crate::ledger::symbol_anchor(
                         &self.graph,
-                        |id| self.symbols.get(id),
+                        |id| self.graph.symbol(id),
                         focus,
                         &commits,
                     )
@@ -353,8 +352,8 @@ impl ComindlyServer {
             .collect();
         if let Some(embedder) = self.embedder.as_deref() {
             let records = self.records().await;
-            let symbols: Vec<Symbol> = self.symbols.values().cloned().collect();
-            let entries = self.entries(&records, &symbols);
+            let symbols = self.symbols.as_slice();
+            let entries = self.entries(&records, symbols);
             let alike = crate::ledger::lookalikes(&entries, &rec, embedder);
             let ids = |n: usize| {
                 alike
@@ -444,7 +443,7 @@ impl ComindlyServer {
             .unwrap_or_default();
         let mut rec = crate::ledger::Record::review(target, &p.action, reason, by)?
             .vouching(target, |id| {
-                Some(crate::ledger::Anchor::of(self.symbols.get(id)?).at(&commits))
+                Some(crate::ledger::Anchor::of(self.graph.symbol(id)?).at(&commits))
             });
         if p.from_person {
             rec = rec.from_person();
@@ -461,7 +460,7 @@ impl ComindlyServer {
         }
         if let Some(s) = self
             .symbols
-            .values()
+            .iter()
             .find(|s| s.kind == crate::model::SymbolKind::File && s.file_path.ends_with(focus))
         {
             return Some(s.repo.0.clone());
@@ -939,7 +938,6 @@ impl ComindlyServer {
         };
         let hits = crate::search::hybrid(
             &self.tables,
-            &self.symbols,
             &self.graph,
             &self.enrichment,
             embedder,
@@ -996,8 +994,8 @@ impl ComindlyServer {
         let mut items: Vec<(usize, SuggestItem)> = Vec::new();
         for (id, (_, queries)) in self.enrichment.iter() {
             if self
-                .symbols
-                .get(id)
+                .graph
+                .symbol(id)
                 .is_some_and(|s| third_party(&s.file_path))
             {
                 continue;
@@ -1005,15 +1003,15 @@ impl ComindlyServer {
             let used = self.graph.dependents_count(id);
             if p.team.is_some()
                 && !self
-                    .symbols
-                    .get(id)
+                    .graph
+                    .symbol(id)
                     .is_some_and(|s| self.in_team(p.team.as_deref(), &s.repo.0))
             {
                 continue;
             }
             let (symbol, location) = self
-                .symbols
-                .get(id)
+                .graph
+                .symbol(id)
                 .map(|s| {
                     (
                         s.name.clone(),
@@ -1177,8 +1175,8 @@ impl ComindlyServer {
             return self.reply(&dto, md);
         };
         let records = self.records().await;
-        let symbols: Vec<Symbol> = self.symbols.values().cloned().collect();
-        let entries = self.entries(&records, &symbols);
+        let symbols = self.symbols.as_slice();
+        let entries = self.entries(&records, symbols);
         let about = crate::ledger::about(&entries, &ids);
         let discussions = self.discussions().await;
         let md = crate::ledger::markdown(&crate::answers::why_title(&name, n), &about)
@@ -1197,7 +1195,7 @@ impl ComindlyServer {
     async fn preflight(&self, Parameters(p): Parameters<PreflightParam>) -> CallToolResult {
         let mut changes = Vec::new();
         for f in &p.files {
-            if let Some(s) = self.symbols.values().find(|s| {
+            if let Some(s) = self.symbols.iter().find(|s| {
                 s.kind == crate::model::SymbolKind::File
                     && (s.file_path == *f || f.ends_with(&format!("/{}", s.file_path)))
             }) {
@@ -1212,7 +1210,7 @@ impl ComindlyServer {
             let Some(idx) = self.graph.lookup(focus) else {
                 continue;
             };
-            if let Some(s) = self.symbols.get(&self.graph.node(idx).id) {
+            if let Some(s) = self.graph.symbol(&self.graph.node(idx).id) {
                 changes.push(crate::preflight::Change {
                     repo: s.repo.0.clone(),
                     path: s.file_path.clone(),
@@ -1221,9 +1219,9 @@ impl ComindlyServer {
             }
         }
         let records = self.records().await;
-        let symbols: Vec<Symbol> = self.symbols.values().cloned().collect();
-        let entries = self.entries(&records, &symbols);
-        let findings = crate::checks::run(&entries, &symbols, &self.edges, &self.packages);
+        let symbols = self.symbols.as_slice();
+        let entries = self.entries(&records, symbols);
+        let findings = crate::checks::run(&entries, symbols, &self.edges, &self.packages);
         let recipes: Vec<crate::conventions::Convention> = self
             .conventions
             .iter()
@@ -1236,7 +1234,7 @@ impl ComindlyServer {
         } else {
             crate::preflight::report(
                 &self.graph,
-                &symbols,
+                symbols,
                 &self.edges,
                 &entries,
                 &recipes,
@@ -1244,12 +1242,12 @@ impl ComindlyServer {
                 &changes,
             ) + &crate::preflight::teams_affected(
                 &self.graph,
-                &symbols,
+                symbols,
                 &changes,
                 &self.team_settings(),
             ) + &crate::preflight::discussions(
                 &self.graph,
-                &symbols,
+                symbols,
                 &self.discussions().await,
                 &changes,
             )
@@ -2090,8 +2088,32 @@ async fn read_discussions(root: &str, p: DiscussionParam) -> anyhow::Result<Stri
     }
 }
 
+/// A loaded graph, shared between the app and agents.
+pub type Graph = (
+    Arc<CodeGraph>,
+    Arc<Vec<Symbol>>,
+    Arc<Vec<crate::model::Edge>>,
+);
+
 pub async fn load(uri: &str, markdown: bool, fresh: std::time::Duration) -> Result<ComindlyServer> {
-    let (symbols, edges) = crate::index::read_graph(uri).await?;
+    load_with(uri, markdown, fresh, None).await
+}
+
+/// The server for the index at `uri`, on `graph` when it is already loaded.
+pub async fn load_with(
+    uri: &str,
+    markdown: bool,
+    fresh: std::time::Duration,
+    graph: Option<Graph>,
+) -> Result<ComindlyServer> {
+    let (graph, symbols, edges) = match graph {
+        Some(g) => g,
+        None => {
+            let (symbols, edges) = crate::index::read_graph(uri).await?;
+            let graph = CodeGraph::build(&symbols, &edges);
+            (Arc::new(graph), Arc::new(symbols), Arc::new(edges))
+        }
+    };
     let mut conventions = match crate::index::read_facts(uri).await {
         Ok(Some(facts)) => crate::conventions::mine(&symbols, &edges, &facts),
         _ => Vec::new(),
@@ -2104,9 +2126,6 @@ pub async fn load(uri: &str, markdown: bool, fresh: std::time::Duration) -> Resu
         Err(_) => Vec::new(),
     };
     let conventions = crate::conventions::apply(conventions, &manual);
-    let graph = Arc::new(CodeGraph::build(&symbols, &edges));
-    let by_id: HashMap<String, Symbol> =
-        symbols.iter().map(|s| (s.id.render(), s.clone())).collect();
 
     let enrichment: Enrichment = crate::index::read_enrichment(uri)
         .await
@@ -2152,7 +2171,7 @@ pub async fn load(uri: &str, markdown: bool, fresh: std::time::Duration) -> Resu
         enrichment: Arc::new(enrichment),
         style_guides: Arc::new(style_guides),
         flows: Arc::new(flows),
-        symbols: Arc::new(by_id),
+        symbols,
         logs: Arc::new(crate::index::read_repo_logs(uri).await.unwrap_or_default()),
         embedder,
         uri: Arc::new(uri.to_string()),
@@ -2160,7 +2179,7 @@ pub async fn load(uri: &str, markdown: bool, fresh: std::time::Duration) -> Resu
         records: Arc::new(tokio::sync::Mutex::new(None)),
         packages: Arc::new(crate::index::read_packages(uri).await.unwrap_or_default()),
         conventions: Arc::new(conventions),
-        edges: Arc::new(edges),
+        edges,
         markdown,
         signer: None,
         identity: Default::default(),
