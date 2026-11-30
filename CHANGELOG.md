@@ -6,6 +6,30 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.3](https://github.com/sayef/comindly/compare/v0.5.2...v0.5.3) - 2026-11-30
+
+comindly is now licensed under the Apache License 2.0; earlier versions stay under MIT. Team servers need
+much less memory, and an index no longer grows without end: old versions are removed after each index run.
+The first cleanup of a long-running index can take a while.
+
+### Added
+
+- Settings → Storage, for admins: what the index takes, how long the org map's earlier versions stay
+  (`index_history_days`, 30 days by default, 7 to 3650) and **Remove old versions now**. `comindly tidy`
+  does the same from the command line.
+- Index jobs note each step's peak memory in their log, and a server logs its memory around each reload.
+
+### Changed
+
+- Licensed under the Apache License 2.0, with a NOTICE and a trademark policy (TRADEMARKS.md);
+  contributions are signed off (DCO).
+- After each index run a **Cleanup** job, shown on Activity, removes old index versions: the org map's
+  after `index_history_days`, the other tables' after two auto-index intervals (15 minutes to an hour).
+- The app and agents share one loaded graph, which roughly halves the memory a server needs for it, and a
+  reload builds one new copy instead of several.
+- A local engine opened on a team server's index reads it but leaves indexing and cleanup to that server,
+  so the jobs join its queue.
+
 ## [0.5.2](https://github.com/sayef/comindly/compare/v0.5.1...v0.5.2) - 2026-11-26
 
 Dependency updates.
