@@ -634,7 +634,7 @@ pub(super) async fn watch(app: Shared) {
 /// Listed repositories whose remote default branch differs from what the index holds.
 async fn moved(app: &Shared) -> anyhow::Result<Vec<String>> {
     let uri = super::graph_uri(&app.current.read().await.clone()).context("no index")?;
-    let indexed = crate::index::read_repo_commits(&uri)
+    let indexed = crate::index::read_indexed_repos(&uri)
         .await
         .unwrap_or_default();
     let repos = app.repos();
@@ -653,16 +653,30 @@ async fn moved(app: &Shared) -> anyhow::Result<Vec<String>> {
                     continue;
                 }
             };
-            if indexed
-                .get(&name)
-                .is_none_or(|c| !head.starts_with(c.as_str()) && !c.starts_with(&head))
-            {
+            if !indexed_at(&indexed, &name, r.remote.as_deref(), &head) {
                 out.push(name);
             }
         }
         anyhow::Ok(out)
     })
     .await?
+}
+
+/// Whether the index holds `head` for this repository, told apart from others of the same name
+/// by its remote.
+fn indexed_at(
+    indexed: &[crate::index::IndexedRepo],
+    name: &str,
+    remote: Option<&str>,
+    head: &str,
+) -> bool {
+    indexed
+        .iter()
+        .filter(|i| match (i.remote.as_deref(), remote) {
+            (Some(a), Some(b)) => same_repo(a) == same_repo(b),
+            _ => i.name == name,
+        })
+        .any(|i| head.starts_with(i.commit.as_str()) || i.commit.starts_with(head))
 }
 
 pub(super) async fn watch_state(State(app): State<Shared>) -> Json<api::IndexWatch> {
@@ -857,4 +871,43 @@ pub(super) async fn remote_add(
         })
     };
     run.await.map(|m| Json(api::Done::new(m))).map_err(fail)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::index::IndexedRepo;
+
+    fn repo(remote: &str, commit: &str) -> IndexedRepo {
+        IndexedRepo {
+            name: "account-setup".into(),
+            commit: commit.into(),
+            remote: Some(remote.into()),
+            branch: Some("main".into()),
+        }
+    }
+
+    #[test]
+    fn repositories_of_the_same_name_are_told_apart_by_their_remote() {
+        let a = "https://git.example.com/acme/billing/account-setup.git";
+        let b = "git@git.example.com:acme/web/account-setup.git";
+        let indexed = [repo(a, "aa8f6b3"), repo(b, "df05c17")];
+        assert!(indexed_at(&indexed, "account-setup", Some(a), "aa8f6b3e1"));
+        assert!(indexed_at(&indexed, "account-setup", Some(b), "df05c17c2"));
+        assert!(!indexed_at(&indexed, "account-setup", Some(a), "df05c17c2"));
+        assert!(!indexed_at(&indexed, "account-setup", Some(a), "0123abc"));
+    }
+
+    #[test]
+    fn an_index_without_remotes_is_matched_by_name() {
+        let mut old = repo("x", "aa8f6b3");
+        old.remote = None;
+        assert!(indexed_at(
+            &[old.clone()],
+            "account-setup",
+            Some("https://git.example.com/a.git"),
+            "aa8f6b3"
+        ));
+        assert!(!indexed_at(&[old], "billing-api", None, "aa8f6b3"));
+    }
 }
