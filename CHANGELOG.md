@@ -6,6 +6,19 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.4](https://github.com/sayef/comindly/compare/v0.5.3...v0.5.4) - 2026-12-08
+
+Fixes a team server running out of disk: every index run left a few hundred MB of temporary files behind,
+and after a day or so of automatic re-indexing the server could no longer save anything, sign-in included.
+What earlier versions left (`.tmp*` folders holding `shuffle_data` files in the system's temporary
+folder) can be deleted; a container's restart clears it.
+
+### Fixed
+
+- An index job's temporary files are removed when it ends, however it ends.
+- With auto-index on, two repositories of the same name no longer make every check find a new commit and
+  start a full re-index; repositories are told apart by their remote.
+- serde_json 1.0.157 for RUSTSEC-2026-0649.
 
 ## [0.5.3](https://github.com/sayef/comindly/compare/v0.5.2...v0.5.3) - 2026-11-30
 
