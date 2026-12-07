@@ -47,6 +47,11 @@ pub async fn run(spec: &Spec, job: Arc<crate::jobs::Running>) -> Result<()> {
         .kill_on_drop(true);
     #[cfg(unix)]
     cmd.process_group(0);
+    // The child's temporary files, which libraries leave behind when it exits, go with the job.
+    let scratch = Scratch::new()?;
+    for var in ["TMPDIR", "TMP", "TEMP"] {
+        cmd.env(var, &scratch.0);
+    }
     let mut child = cmd.spawn().context("start the indexer")?;
     let pid = child.id();
     // Kept open until the end: the child stops when it closes.
@@ -103,6 +108,23 @@ pub async fn run(spec: &Spec, job: Arc<crate::jobs::Running>) -> Result<()> {
         return Err(Cancelled.into());
     }
     Err(anyhow::anyhow!(failure.unwrap_or_else(|| stopped(&status))))
+}
+
+/// A folder for one job's temporary files, removed when dropped.
+struct Scratch(std::path::PathBuf);
+
+impl Scratch {
+    fn new() -> Result<Self> {
+        let dir = std::env::temp_dir().join(format!("comindly-job-{}", uuid::Uuid::now_v7()));
+        std::fs::create_dir_all(&dir).context("make the indexer's temporary folder")?;
+        Ok(Self(dir))
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
 }
 
 fn stopped(status: &std::process::ExitStatus) -> String {
@@ -282,4 +304,19 @@ pub fn child() -> Result<()> {
             }
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_job_takes_its_temporary_files_with_it() {
+        let scratch = Scratch::new().unwrap();
+        let dir = scratch.0.clone();
+        std::fs::create_dir_all(dir.join(".tmpLeft")).unwrap();
+        std::fs::write(dir.join(".tmpLeft/shuffle_data.spill"), b"x").unwrap();
+        drop(scratch);
+        assert!(!dir.exists());
+    }
 }
