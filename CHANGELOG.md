@@ -6,6 +6,7 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+
 ## [0.5.3](https://github.com/sayef/comindly/compare/v0.5.2...v0.5.3) - 2026-11-30
 
 comindly is now licensed under the Apache License 2.0; earlier versions stay under MIT. Team servers need
